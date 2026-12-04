@@ -13,6 +13,7 @@ import {
 import { InMemoryCacheAdapter } from './infrastructure/cache/in-memory-cache.adapter';
 import { RedisCacheAdapter } from './infrastructure/cache/redis-cache.adapter';
 import { BullMqQueueAdapter } from './infrastructure/messaging/bullmq-queue.adapter';
+import { BullMqWorkerService } from './infrastructure/messaging/bullmq-worker.service';
 import {
   InMemoryEventBus,
   InMemoryJobQueue,
@@ -70,6 +71,7 @@ import { JobsController } from './presentation/controllers/jobs.controller';
     ReplayDlqUseCase,
     BulkIngestJobsUseCase,
     GetBatchSummaryUseCase,
+    BullMqWorkerService,
   ],
 })
 export class AppModule implements OnModuleInit, OnModuleDestroy {

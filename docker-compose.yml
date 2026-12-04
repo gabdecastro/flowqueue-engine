@@ -37,6 +37,7 @@ services:
     build: .
     environment:
       PORT: 3000
+      WORKER_ENABLED: "false"
       STORAGE_BACKEND: production
       BROKER_BACKEND: production
       CACHE_BACKEND: production
@@ -55,6 +56,27 @@ services:
     build: .
     environment:
       PORT: 3000
+      WORKER_ENABLED: "false"
+      STORAGE_BACKEND: production
+      BROKER_BACKEND: production
+      CACHE_BACKEND: production
+      MONGODB_URI: mongodb://mongodb:27017/flowqueue
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  worker:
+    build: .
+    environment:
+      PORT: 3001
+      WORKER_ENABLED: "true"
+      WORKER_CONCURRENCY: 15
       STORAGE_BACKEND: production
       BROKER_BACKEND: production
       CACHE_BACKEND: production
