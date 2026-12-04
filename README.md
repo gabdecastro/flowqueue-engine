@@ -1,49 +1,49 @@
-# FlowQueue Engine — Distributed Job Orchestration, Messaging & Bulk Ingestion Platform
+# FlowQueue Engine — Orquestração Distribuída de Jobs, Mensageria & Ingestão em Lote
 
 [![CI](https://github.com/gabdecastro/flowqueue-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/gabdecastro/flowqueue-engine/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![NestJS](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)](https://nestjs.com/)
-[![Architecture](https://img.shields.io/badge/Architecture-Hexagonal%20%7C%20Event--Driven-6E40C9)](#architecture)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Arquitetura](https://img.shields.io/badge/Arquitetura-Hexagonal%20%7C%20Event--Driven-6E40C9)](#arquitetura)
+[![Licença: MIT](https://img.shields.io/badge/Licen%C3%A7a-MIT-blue.svg)](LICENSE)
 
-**FlowQueue Engine** is a high-throughput asynchronous processing and event-driven backend built with **TypeScript**, **Node.js**, **NestJS**, **BullMQ**, **RabbitMQ**, **Redis**, **MongoDB (`bulkWrite`)**, **Nginx**, and **Docker**, following **Hexagonal Architecture (Ports & Adapters)** and **SOLID** principles.
+**FlowQueue Engine** é uma plataforma backend assíncrona e orientada a eventos de alto throughput construída com **TypeScript**, **Node.js**, **NestJS**, **BullMQ**, **RabbitMQ**, **Redis**, **MongoDB (`bulkWrite`)**, **Nginx** e **Docker**, aplicando **Arquitetura Hexagonal (Ports & Adapters)** e princípios **SOLID**.
 
-Designed for large-scale workloads such as batch dataset ingestion (tens of thousands to millions of records), multi-stage document review pipelines, report generation, and transactional notifications.
-
----
-
-## Key Capabilities
-
-- **Dual-Broker Messaging Architecture**:
-  - **BullMQ + Redis**: Priority job queues (`HIGH`, `NORMAL`, `LOW`), delayed retries, pipelined bulk enqueueing (`addBulk`), and Dead-Letter Queue (DLQ) inspection & replay.
-  - **RabbitMQ (AMQP)**: Durable topic exchange (`flowqueue.events`) paired with a Dead-Letter Exchange (`flowqueue.dlx`) for decoupled domain event broadcasting (`job.enqueued`, `job.completed`, `job.retrying`, `job.dead_lettered`, `job.replayed`, `batch.ingested`).
-- **Idempotency & Resilience**:
-  - Strict `idempotencyKey` deduplication backed by a unique MongoDB index so retries or duplicate client calls never trigger duplicate side effects.
-  - **Exponential Backoff with Jitter** (`RetryPolicyService`) prevents thundering herds when downstream services recover.
-  - Automatic Dead-Lettering after `maxAttempts` with safe replay back to the queue (`POST /api/v1/dlq/:id/replay`).
-- **High-Throughput Data Access & Performance**:
-  - **Chunked `bulkWrite` (`ordered: false` + `$setOnInsert`)**: Processes large batch payloads in bounded chunks (default 500) to avoid event-loop starvation and 16MB BSON limits.
-  - **Compound Indexing Strategy**: `{ idempotencyKey: 1 } (unique)`, `{ batchId: 1, status: 1 }`, and `{ status: 1, createdAt: -1 }`.
-  - **N+1 Query Elimination**: Batch lookup (`POST /api/v1/jobs/lookup`) loads all requested IDs in a single `$in` query — verified by an automated N+1 regression test.
-- **Redis Cache-Aside with Stampede Mitigation**:
-  - Caches batch status aggregations with `±10%` TTL jitter and atomic Redis Set tag invalidation (`batch:<id>`) whenever any job in that batch changes state.
-- **Horizontal Scalability**:
-  - Multi-replica NestJS cluster (`api-1`, `api-2`) load-balanced behind **Nginx** (`least_conn` + keepalive).
+Projetada para cenários de carga elevada, como importação massiva de bases públicas e privadas (dezenas de milhares a milhões de registros), esteiras automatizadas de análise documental, geração consolidada de relatórios e envio transacional de notificações.
 
 ---
 
-## Architecture
+## Principais Funcionalidades
+
+- **Arquitetura Dual-Broker de Mensageria**:
+  - **BullMQ + Redis**: filas com prioridade (`HIGH`, `NORMAL`, `LOW`), agendamentos com atraso (delay), enfileiramento em lote via pipeline (`addBulk`), workers dedicados com concorrência configurável e inspeção/reprocessamento de **Dead-Letter Queue (DLQ)**.
+  - **RabbitMQ (AMQP)**: topic exchange durável (`flowqueue.events`) pareada com **Dead-Letter Exchange (`flowqueue.dlx`)** para difusão desacoplada de eventos de domínio (`job.enqueued`, `job.completed`, `job.retrying`, `job.dead_lettered`, `job.replayed`, `batch.ingested`).
+- **Idempotência & Resiliência**:
+  - Deduplicação estrita por `idempotencyKey` garantida por índice único no MongoDB — retentativas de clientes nunca geram efeitos colaterais duplicados.
+  - **Exponential Backoff com Jitter** (`RetryPolicyService`) para evitar *thundering herd* na recuperação de serviços externos.
+  - Roteamento automático para DLQ após `maxAttempts` e endpoint dedicado para replay seguro (`POST /api/v1/dlq/:id/replay`).
+- **Alta Performance & Otimização de Acesso a Dados**:
+  - **`bulkWrite` Fatiado (`ordered: false` + `$setOnInsert`)**: processa lotes grandes em chunks limitados (padrão: 500 itens) evitando bloqueio do event loop e limites de 16MB BSON.
+  - **Índices Compostos**: `{ idempotencyKey: 1 } (unique)`, `{ batchId: 1, status: 1 }` e `{ status: 1, createdAt: -1 }`.
+  - **Eliminação de Queries N+1**: busca em lote (`POST /api/v1/jobs/lookup`) carrega múltiplos IDs em uma única consulta `$in` — protegida por teste automatizado de regressão.
+- **Cache-Aside no Redis com Mitigação de Stampede**:
+  - Armazena agregações de progresso de lotes com jitter de `±10%` no TTL e invalidação atômica por tags via Redis Sets (`batch:<id>`) a cada mudança de estado.
+- **Escalabilidade Horizontal**:
+  - Réplicas HTTP stateless (`api-1`, `api-2`) balanceadas via **Nginx (`least_conn`)** separadas do container de processamento em background (`worker`).
+
+---
+
+## Arquitetura
 
 ```mermaid
 flowchart LR
-    Client["Clients / Producers"] --> Nginx["Nginx Load Balancer\n(least_conn)"]
-    Nginx --> API1["NestJS API Replica 1"]
-    Nginx --> API2["NestJS API Replica 2"]
+    Client["Clientes / Produtores"] --> Nginx["Nginx Load Balancer\n(least_conn)"]
+    Nginx --> API1["NestJS API Réplica 1"]
+    Nginx --> API2["NestJS API Réplica 2"]
 
-    subgraph Core["Hexagonal Core"]
-        UseCases["Use Cases\nEnqueue | BulkIngest | Process | ReplayDLQ | Summary"]
-        Domain["Domain Entities & Policies\nJobEntity | RetryPolicy | BatchChunker"]
-        Ports["Ports (DI Symbols)"]
+    subgraph Core["Núcleo Hexagonal"]
+        UseCases["Casos de Uso\nEnqueue | BulkIngest | Process | ReplayDLQ | Summary"]
+        Domain["Entidades & Políticas\nJobEntity | RetryPolicy | BatchChunker"]
+        Ports["Ports ( Contratos DI )"]
         UseCases --> Domain
         UseCases --> Ports
     end
@@ -51,11 +51,11 @@ flowchart LR
     API1 --> UseCases
     API2 --> UseCases
 
-    subgraph Infra["Infrastructure Adapters"]
-        Mongo["MongoDB\n(bulkWrite + Compound Indexes)"]
-        BullMQ["BullMQ + Redis\n(Priority Queues + Delays)"]
+    subgraph Infra["Adaptadores de Infraestrutura & Workers"]
+        Mongo["MongoDB\n(bulkWrite + Índices Compostos)"]
+        BullMQ["BullMQ + Redis\n(Filas Prioritárias + Worker)"]
         Rabbit["RabbitMQ\n(Topic Exchange + DLX)"]
-        Cache["Redis Cache\n(TTL Jitter + Tag Invalidation)"]
+        Cache["Redis Cache\n(TTL Jitter + Invalidação por Tag)"]
     end
 
     Ports -.-> Mongo
@@ -64,52 +64,52 @@ flowchart LR
     Ports -.-> Cache
 ```
 
-### Project Structure
+### Estrutura de Diretórios
 
 ```text
 src/
 ├── domain/
-│   ├── entities/        # JobEntity (state machine), BatchRun, BatchSummary
-│   ├── events/          # DomainEvent builders & routing keys
+│   ├── entities/        # JobEntity (máquina de estados), BatchRun e BatchSummary
+│   ├── events/          # Eventos de domínio e routing keys
 │   ├── errors/          # JobNotFoundError, InvalidJobStateError, BatchNotFoundError
-│   ├── ports/           # JobRepositoryPort, JobQueuePort, EventBusPort, CachePort
-│   └── services/        # RetryPolicyService (backoff + jitter), BatchChunkerService
+│   ├── ports/           # Contratos de Repositório, Fila, EventBus e Cache
+│   └── services/        # RetryPolicyService (backoff + jitter) e BatchChunkerService
 ├── application/
 │   └── use-cases/       # EnqueueJob, ProcessJob, ReplayDlq, BulkIngestJobs, GetBatchSummary
 ├── infrastructure/
-│   ├── persistence/     # MongoJobRepository (bulkWrite) + InMemoryJobRepository (query telemetry)
-│   ├── messaging/       # BullMqQueueAdapter, RabbitMqEventBusAdapter, InMemoryBrokers
-│   └── cache/           # RedisCacheAdapter (TTL jitter + tag sets) + InMemoryCacheAdapter
+│   ├── persistence/     # MongoJobRepository (bulkWrite) e InMemoryJobRepository (telemetria SQL/NoSQL)
+│   ├── messaging/       # BullMqQueueAdapter, BullMqWorkerService, RabbitMqEventBusAdapter
+│   └── cache/           # RedisCacheAdapter (TTL jitter + Sets) e InMemoryCacheAdapter
 └── presentation/
-    ├── controllers/     # REST API endpoints + Swagger annotations
-    ├── dto/             # class-validator DTOs
-    └── filters/         # DomainExceptionFilter (404/409/400 mapping)
+    ├── controllers/     # Endpoints REST + documentação OpenAPI/Swagger
+    ├── dto/             # Validação de entrada com class-validator
+    └── filters/         # DomainExceptionFilter (mapeamento HTTP 404/409/400)
 ```
 
 ---
 
-## Quick Start
+## Como Executar
 
-### Local Development & Tests (Zero External Services Required)
+### Ambiente Local & Testes (Sem dependências externas)
 
 ```bash
-# 1. Install dependencies
+# 1. Instalar dependências
 npm install
 
-# 2. Typecheck, build, and run Jest unit + integration + N+1 regression tests
+# 2. Validar tipagem, buildar e rodar suíte Jest (unitários, integração e regressão N+1)
 npm run typecheck
 npm run build
 npm test
 
-# 3. Start NestJS API locally (in-memory adapters)
+# 3. Subir a API localmente (adaptadores em memória)
 npm run start:dev
 ```
 
-Swagger UI is available at `http://localhost:3000/docs`.
+O Swagger UI ficará disponível em `http://localhost:3000/docs`.
 
-### Full Load-Balanced Production Stack with Docker Compose
+### Stack Distribuída Completa com Docker Compose
 
-Starts **Nginx (load balancer on `:8080`)**, **2 NestJS API replicas**, **MongoDB 7**, **Redis 7**, and **RabbitMQ 3 (Management UI on `:15672`)**:
+Sobe **Nginx (`:8080`)**, **2 réplicas NestJS API**, **1 Worker BullMQ dedicado**, **MongoDB 7**, **Redis 7** e **RabbitMQ 3 Management (`:15672`)**:
 
 ```bash
 docker compose up --build -d
@@ -117,25 +117,25 @@ docker compose up --build -d
 
 ---
 
-## Example API Usage
+## Exemplos de Uso da API
 
 ```bash
-# Enqueue a priority job with idempotency key
+# Enfileirar job prioritário com chave de idempotência
 curl -X POST http://localhost:3000/api/v1/jobs \
   -H "Content-Type: application/json" \
   -H "x-correlation-id: req-001" \
   -d '{
     "type": "scholarship.evaluate-income",
-    "idempotencyKey": "applicant-30001-v1",
+    "idempotencyKey": "candidato-30001-v1",
     "priority": "HIGH",
     "payload": { "applicantId": "30001", "documents": 4 }
   }'
 
-# High-throughput chunked bulk ingestion
+# Ingestão em lote fatiada de alta performance
 curl -X POST http://localhost:3000/api/v1/batches/ingest \
   -H "Content-Type: application/json" \
   -d '{
-    "source": "receita-federal-import",
+    "source": "importacao-receita-federal",
     "chunkSize": 500,
     "items": [
       { "type": "tax.import", "idempotencyKey": "cnpj-1", "payload": { "cnpj": "00000001000101" } },
@@ -146,7 +146,7 @@ curl -X POST http://localhost:3000/api/v1/batches/ingest \
 
 ---
 
-## Author
+## Autor
 
-**Gabriel Silva de Castro** — Backend & Distributed Systems Engineer  
-[GitHub](https://github.com/gabdecastro) · [LinkedIn](https://linkedin.com/in/gabrielcastroo) · `gabrielcastrog2@gmail.com`
+**Gabriel Silva de Castro** — Desenvolvedor Backend & Sistemas Distribuídos  
+[GitHub](https://github.com/gabdecastro) · [LinkedIn](https://www.linkedin.com/in/gabrielcastroo/) · `gabrielcastrog2@gmail.com`
